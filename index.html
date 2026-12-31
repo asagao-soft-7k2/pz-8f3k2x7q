@@ -178,10 +178,45 @@ function clearSave() {
 function readSaveRaw() {
   try { return localStorage.getItem(SAVE_KEY); } catch (e) { return null; }
 }
+/* v1（タップ版）保存データの引き継ぎ：妥当なら v2 形式へ変換して書き直す。
+   v1 には自由配置ピースが無く、placedIds と trayIds で全ピースを分けている。
+   必須項目が欠ける・写真が現行リストに無い場合は null を返し、呼び出し側で警告カード扱いにする。 */
+function migrateV1Save(d) {
+  if (!d.photoId || !PHOTO_MAP[d.photoId] || !d.cols || !d.rows ||
+      !Array.isArray(d.placedIds) || !Array.isArray(d.trayIds) ||
+      typeof d.elapsed !== "number") return null;
+  const total = d.cols * d.rows;
+  const seen = new Set();
+  const validId = id => Number.isInteger(id) && id >= 0 && id < total && !seen.has(id);
+  for (const id of d.placedIds) { if (!validId(id)) return null; seen.add(id); }
+  for (const id of d.trayIds) { if (!validId(id)) return null; seen.add(id); }
+  if (seen.size !== total) return null;
+  if (d.placedIds.length >= total) return "finished";
+  const migrated = {
+    v: SAVE_VERSION,
+    photoId: d.photoId,
+    cols: d.cols,
+    rows: d.rows,
+    seed: (typeof d.seed === "number") ? d.seed : 0,
+    placedIds: d.placedIds.slice(),
+    freePieces: {},
+    trayIds: d.trayIds.slice(),
+    elapsed: d.elapsed,
+    savedAt: (typeof d.savedAt === "string") ? d.savedAt : new Date().toISOString()
+  };
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(migrated)); } catch (e) {}
+  return migrated;
+}
+
 function parseSave(raw) {
   if (!raw) return null;
   let d;
   try { d = JSON.parse(raw); } catch (e) { return "corrupt"; }
+  if (d && d.v === 1) {
+    const m = migrateV1Save(d);
+    if (m === "finished") return null;
+    return m ? m : "corrupt";
+  }
   if (!d || d.v !== SAVE_VERSION || !d.photoId || !PHOTO_MAP[d.photoId] || !d.cols || !d.rows ||
       !Array.isArray(d.placedIds) || !Array.isArray(d.trayIds) ||
       !d.freePieces || typeof d.freePieces !== "object" || Array.isArray(d.freePieces) ||

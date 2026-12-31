@@ -48,6 +48,8 @@
   @keyframes snapPop { 0% { filter: brightness(1.9) drop-shadow(0 0 10px gold); transform: scale(1.07); } 100% { filter: none; transform: scale(1); } }
   .snapPop { animation: snapPop 0.35s ease-out; }
   #tray { display: flex; flex-direction: row; overflow-x: auto; gap: 10px; padding: 12px; background: #efe3cf; border-radius: 12px; min-height: 100px; align-items: center; }
+  #tray.dropTarget { outline: 5px solid #e69500; background: #f7e3b0; }
+  #trayHint { font-size: 21px; font-weight: bold; color: #7a4d00; margin: 8px 0 4px; }
   .trayPiece { flex: 0 0 auto; padding: 4px; border: 3px solid transparent; background: transparent; cursor: grab; user-select: none; -webkit-user-select: none; }
   .trayPiece canvas { touch-action: pan-x; }
   .trayPiece.selected { border-color: #e69500; background: #fff3d6; border-radius: 10px; }
@@ -102,6 +104,7 @@
       <div id="pieceLayer"></div>
     </div>
     <h3>ピース置き場（横にスクロールできます）</h3>
+    <p id="trayHint">盤面に出したピースは、ここまで運んで離すと しまえます</p>
     <div id="tray"></div>
   </section>
 </main>
@@ -549,10 +552,17 @@ function onDragMove(e) {
   const size = drag.ghost.getBoundingClientRect().width;
   drag.ghost.style.left = (e.clientX - drag.fx * size) + "px";
   drag.ghost.style.top = (e.clientY - drag.fy * size) + "px";
+  // 盤面のピースをトレイの上へ運んだら、しまえることが分かるようトレイを光らせる
+  if (drag.src === "board") {
+    const tr = $("tray").getBoundingClientRect();
+    const over = e.clientX >= tr.left && e.clientX <= tr.right && e.clientY >= tr.top && e.clientY <= tr.bottom;
+    $("tray").classList.toggle("dropTarget", over);
+  }
 }
 function endDragVisual() {
   if (drag && drag.ghost) drag.ghost.remove();
   if (drag && drag.src === "board" && drag.el) drag.el.style.visibility = "";
+  $("tray").classList.remove("dropTarget");
 }
 function onDragCancel() {
   if (!drag) return;
@@ -576,6 +586,24 @@ function onDragUp(e) {
   const cornerPxY = e.clientY - (d.fy - TAB / PS) * size;
   const x = (cornerPxX - wrap.left) / cellW;
   const y = (cornerPxY - wrap.top) / cellH;
+
+  // トレイの上で離したら、盤面に出したピースをトレイへしまう（はまったピースは対象外）
+  const trayRect = $("tray").getBoundingClientRect();
+  const overTray = e.clientX >= trayRect.left && e.clientX <= trayRect.right &&
+                   e.clientY >= trayRect.top && e.clientY <= trayRect.bottom;
+  if (overTray) {
+    if (d.src === "board") {
+      game.free.delete(d.id);
+      game.trayOrder.push(d.id);
+      renderPieces();
+      renderTray();
+      $("msgText").textContent = "ピースを しまいました。";
+      updateGameBar();
+      saveProgress();
+    }
+    return; // トレイから持ち出したピースをトレイで離した場合は何もしない
+  }
+
   const inside = x > -0.6 && x < game.cols - 0.4 && y > -0.6 && y < game.rows - 0.4;
   if (!inside) return; // 盤面の外で離したら元の場所のまま
 
@@ -612,6 +640,7 @@ function endDragVisualFrom(d) {
   // endDragVisual は drag グローバルを見るため、d を使って直接片付ける
   if (d.ghost) d.ghost.remove();
   if (d.src === "board" && d.el) d.el.style.visibility = "";
+  $("tray").classList.remove("dropTarget");
 }
 
 function updateGameBar() {
